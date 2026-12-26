@@ -1,0 +1,116 @@
+# Makes the installers of Terminal X for Windows and Linux out of the finished, compiled app, and tries them on the real system: installed, used, updated, taken away again.
+# Started by hand (by the release tool), never by a push or a pull request.
+name: pc
+run-name: ${{ inputs.box }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      box:
+        description: The draft with the files of this run; the results go back into it
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  BOX: ${{ inputs.box }}
+
+defaults:
+  run:
+    working-directory: kit
+
+jobs:
+  windows:
+    name: windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Files
+        shell: bash
+        working-directory: .
+        run: |
+          gh release download "$BOX" -p kit.tgz && mkdir kit && tar xzf kit.tgz -C kit && mkdir -p kit/desktop/build/gui-test
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          echo "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26 *gradle.zip" | sha256sum -c -
+          unzip -q gradle.zip && cygpath -w "$PWD/gradle-8.10.2/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Installer
+        shell: bash
+        run: gradle --console=plain :desktop:packageMsi :desktop:createDistributable
+      - name: Unit tests on this Windows
+        shell: bash
+        run: gradle --console=plain :desktop:unitTests "-Pclasses=$(cat desktop/windows-tests.txt)" 2>&1 | tee desktop/build/gui-test/unit-tests.log | tail -n 40
+      # The packaged app with its own Java: secrets (DPAPI), drawing, and each local shell this computer has.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter TerminalX.exe desktop/build/compose/binaries/main/app | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--smoke-test' -Wait -PassThru
+          Get-Content "$env:TEMP\terminalx-smoke.txt" | Tee-Object -FilePath desktop\build\gui-test\smoke.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Install and upgrade, administrator mode
+        shell: pwsh
+        run: ./desktop/gui-test/install-windows.ps1
+      # The installed app: typing, paste, control keys, and all four tab/focus transitions.
+      - name: The window, used
+        shell: pwsh
+        run: ./desktop/gui-test/windows.ps1
+      - name: Uninstall
+        if: always() && env.TERMINALX_QA_MSI != ''
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'desktop\build\gui-test\uninstall.log'
+          $msiArguments = '/x "{0}" /qn /norestart /L*v "{1}"' -f $env:TERMINALX_QA_MSI, $log
+          $p = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
+          if ($p.ExitCode -notin @(0,3010)) { throw "Uninstall failed: $($p.ExitCode)" }
+          if (Test-Path $env:TERMINALX_QA_EXE) { throw 'Uninstall left the executable installed' }
+          $state = Get-Content -Raw (Join-Path $env:APPDATA 'Terminal X\terminalx.json') | ConvertFrom-Json
+          if ($state.settings.qaUpgradeMarker -ne 'preserve-me') { throw 'Uninstall lost saved data' }
+          Write-Output 'PASS uninstall removed the app and retained saved data'
+      - name: Results
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p out && echo "look: ${{ job.status }}" > out/pc.txt
+          cp -r desktop/build/gui-test out/ 2>/dev/null || true; cp desktop/build/compose/binaries/main/msi/*.msi out/ 2>/dev/null || true
+          tar czf windows.result.tgz -C out . && gh release upload "$BOX" windows.result.tgz --clobber
+
+  linux:
+    name: linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Files
+        shell: bash
+        working-directory: .
+        run: |
+          gh release download "$BOX" -p kit.tgz && mkdir kit && tar xzf kit.tgz -C kit && mkdir -p kit/desktop/build/gui-test
+          curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+          echo "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26 *gradle.zip" | sha256sum -c -
+          unzip -q gradle.zip && echo "$PWD/gradle-8.10.2/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: A screen, and what drives the window on it
+        run: sudo apt-get update -q && sudo apt-get install -y -q tmux fonts-wqy-zenhei xvfb xdotool imagemagick openbox > /dev/null
+      - name: Package
+        run: gradle --console=plain :desktop:packageDeb :desktop:createDistributable
+      - name: Smoke test
+        run: |
+          launcher=$(find desktop/build/compose/binaries/main/app -type f -path '*/bin/*' -perm -u+x | head -1)
+          "$launcher" --smoke-test
+      - name: The window, used
+        run: xvfb-run -a -s "-screen 0 1400x900x24" bash desktop/gui-test/linux.sh
+      - name: Results
+        if: always()
+        run: |
+          mkdir -p out && echo "look: ${{ job.status }}" > out/pc.txt
+          cp -r desktop/build/gui-test out/ 2>/dev/null || true; cp desktop/build/compose/binaries/main/deb/*.deb out/ 2>/dev/null || true
+          tar czf linux.result.tgz -C out . && gh release upload "$BOX" linux.result.tgz --clobber
