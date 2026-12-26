@@ -9,6 +9,9 @@ on:
       box:
         description: The draft with the files of this run; the results go back into it
         required: true
+      systems:
+        description: 'On which: windows, linux, or both'
+        default: windows linux
 
 permissions:
   contents: write
@@ -25,6 +28,7 @@ defaults:
 jobs:
   windows:
     name: windows
+    if: contains(inputs.systems, 'windows')
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -35,7 +39,7 @@ jobs:
           gh release download "$BOX" -p kit.tgz && mkdir kit && tar xzf kit.tgz -C kit && mkdir -p kit/desktop/build/gui-test
           curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
           echo "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26 *gradle.zip" | sha256sum -c -
-          unzip -q gradle.zip && cygpath -w "$PWD/gradle-8.10.2/bin" >> "$GITHUB_PATH"
+          7z x -bd -y gradle.zip > /dev/null && cygpath -w "$PWD/gradle-8.10.2/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -83,6 +87,7 @@ jobs:
 
   linux:
     name: linux
+    if: contains(inputs.systems, 'linux')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
