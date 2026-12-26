@@ -1,4 +1,4 @@
-# Tests a version of Terminal X on simulated phones: each job starts one phone and runs what its folder says. Started by hand (by the release tool), never by a push or a pull request.
+# Tests a version of Terminal X on simulated phones: each job wakes one phone up and runs what its folder says. Started by hand (by the release tool), never by a push or a pull request.
 name: phones
 run-name: ${{ inputs.box }}
 
@@ -33,7 +33,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Files
-        run: gh release download "$BOX" -p "$JOB.tgz" && mkdir look && tar xzf "$JOB.tgz" -C look
+        run: |
+          gh release download "$BOX" -p "$JOB.tgz" && mkdir look && tar xzf "$JOB.tgz" -C look
+          # A phone that sleeps wakes up only on the kind of processor it went to sleep on.
+          echo "CPU=$(grep -m1 'model name' /proc/cpuinfo | md5sum | cut -c1-8)" >> "$GITHUB_ENV"
+      - name: A ready phone, if there is one
+        id: ready
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/phone
+          key: phone-${{ matrix.job.android }}-${{ env.CPU }}-${{ hashFiles('phone.sh') }}
+      - name: Make one
+        if: steps.ready.outputs.cache-hit != 'true'
+        run: ./phone.sh "$ANDROID" make
+      - name: Keep it
+        if: steps.ready.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/phone
+          key: ${{ steps.ready.outputs.cache-primary-key }}
       - name: The phone, and what is looked at on it
         run: ./phone.sh "$ANDROID" look
       - name: Results
