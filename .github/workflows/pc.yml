@@ -77,6 +77,10 @@ jobs:
           $state = Get-Content -Raw (Join-Path $env:APPDATA 'Terminal X\terminalx.json') | ConvertFrom-Json
           if ($state.settings.qaUpgradeMarker -ne 'preserve-me') { throw 'Uninstall lost saved data' }
           Write-Output 'PASS uninstall removed the app and retained saved data'
+      # From the version that is out, with its administrator mode on, the way it updates itself.
+      - name: From 0.19 in administrator mode
+        shell: pwsh
+        run: ./desktop/gui-test/from-0.19.ps1 | Tee-Object -FilePath desktop\build\gui-test\from-0.19.txt
       - name: Results
         if: always()
         shell: bash
