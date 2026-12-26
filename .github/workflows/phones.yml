@@ -1,0 +1,41 @@
+# Tests a version of Terminal X on simulated phones: each job starts one phone and runs what its folder says. Started by hand (by the release tool), never by a push or a pull request.
+name: phones
+run-name: ${{ inputs.box }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      box:
+        description: The draft with the files of this run; the results go back into it
+        required: true
+      jobs:
+        description: 'What to run, as a list: [{"name": "15-1", "android": "15"}]'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  phone:
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    name: ${{ matrix.job.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BOX: ${{ inputs.box }}
+      JOB: ${{ matrix.job.name }}
+      ANDROID: ${{ matrix.job.android }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Files
+        run: gh release download "$BOX" -p "$JOB.tgz" && mkdir look && tar xzf "$JOB.tgz" -C look
+      - name: The phone, and what is looked at on it
+        run: ./phone.sh "$ANDROID" look
+      - name: Results
+        if: always()
+        run: tar czf "$JOB.result.tgz" --exclude='*.apk' -C look . && gh release upload "$BOX" "$JOB.result.tgz" --clobber
