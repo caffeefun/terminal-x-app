@@ -11,10 +11,12 @@ case $V in
 	15) IMG='system-images;android-35;google_apis;x86_64' ANIM=1 ;;
 	11) IMG='system-images;android-30;aosp_atd;x86_64' ANIM=0 ;; # (Its lean image has no keyboard on the screen.)
 	26) IMG='system-images;android-26;google_apis;x86_64' ANIM=1 ;; # (Android 8, the oldest the app promises.)
-	new) IMG=$(newest); ANIM=1; [ -n "$IMG" ] || { echo "no newest Android image found"; exit 2; } ;;
+	# (The newest Android fills the 6 GB a phone is given by itself, to the last byte: nothing could be installed, 29 December 2026.)
+	new) IMG=$(newest); ANIM=1; DATA=12G; [ -n "$IMG" ] || { echo "no newest Android image found"; exit 2; } ;;
 	*) echo "Android 15, 11, 26 or new"; exit 64 ;;
 esac
 [ "$what" = make ] || { DIR=$(realpath "$what"); : > "$DIR/phone.txt"; }
+DATA=${DATA:-}
 # Everything of the phone lies in one folder, its keys for adb too.
 P=$HOME/phone; mkdir -p "$P/.android/avd"; LOG=$P/emulator.log
 export HOME=$P ANDROID_USER_HOME=$P/.android ANDROID_AVD_HOME=$P/.android/avd ANDROID_EMULATOR_HOME=$P/.android ANDROID_SERIAL=emulator-5554
@@ -46,7 +48,9 @@ make() {
 	rm -rf "$P/.android/avd/tx.avd" "$P/.android/avd/tx.ini"
 	avdmanager create avd -n tx -k "$IMG" -d pixel_5 <<< no > "$LOG" 2>&1 || { tail -n 5 "$LOG"; exit 2; }
 	sed -i -e 's/^hw.lcd.width=.*/hw.lcd.width=720/' -e 's/^hw.lcd.height=.*/hw.lcd.height=1280/' -e 's/^hw.lcd.density=.*/hw.lcd.density=280/' "$ANDROID_AVD_HOME/tx.avd/config.ini"
+	[ -z "$DATA" ] || { sed -i '/^disk\.dataPartition\.size *=/d' "$ANDROID_AVD_HOME/tx.avd/config.ini"; echo "disk.dataPartition.size=$DATA" >> "$ANDROID_AVD_HOME/tx.avd/config.ini"; }
 	start -no-snapshot; booted; say "it is on"
+	say "room left, on this computer $(df -h --output=avail "$P" | tail -n 1 | tr -d ' '), on the phone: $(adb shell df -h /data | tail -n 1 | tr -d '\r' | awk '{print $4" of "$2}')"
 	adb shell settings put global hide_error_dialogs 1; adb shell input keyevent 82
 	for m in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $m $ANIM; done
 	adb logcat -G 16M; online 40 || { echo "NO INTERNET: this phone is not kept"; exit 2; }
@@ -55,7 +59,7 @@ make() {
 adb start-server > /dev/null 2>&1
 # (Also made anew when the image is another: a newer "new" than the one that was kept.)
 if [ ! -s "$P/ready" ] || [ "$(cat "$P/image" 2>/dev/null || echo "$IMG")" != "$IMG" ]; then
-	make; adb emu avd snapshot save ready | tr -d '\r'; stop; sleep 1; date -u +%FT%TZ > "$P/ready"; echo "$IMG" > "$P/image"; say "a phone is ready, asleep"
+	make; adb emu avd snapshot save ready | tr -d '\r'; stop; sleep 1; date -u +%FT%TZ > "$P/ready"; echo "$IMG" > "$P/image"; say "a phone is ready, asleep ($(du -sh "$P" | cut -f1))"
 fi
 [ "$what" != make ] || exit 0
 start -snapshot ready -no-snapshot-save; booted; online 15 || { echo "NO INTERNET on this phone: nothing was tested"; exit 2; }; boxes || exit 2
