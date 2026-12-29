@@ -20,7 +20,14 @@ DATA=${DATA:-}
 # Everything of the phone lies in one folder, its keys for adb too.
 P=$HOME/phone; mkdir -p "$P/.android/avd"; LOG=$P/emulator.log
 export HOME=$P ANDROID_USER_HOME=$P/.android ANDROID_AVD_HOME=$P/.android/avd ANDROID_EMULATOR_HOME=$P/.android ANDROID_SERIAL=emulator-5554
-export PATH="$SDK/emulator:$SDK/platform-tools:$SDK/cmdline-tools/latest/bin:$PATH"
+# (The tools on GitHub's computers, version 12, write no Android version for one with a point in its name, "37.2": the phone's screen system then crashes
+# every few seconds and nothing can be installed, 29 December 2026. Version 22 writes it.)
+TOOLS=$SDK/cmdline-tools/latest/bin
+if [ "$V" = new ]; then
+	[ -x "$SDK/cmdline-tools/22.0/bin/avdmanager" ] || (set +o pipefail; yes | "$TOOLS/sdkmanager" --install 'cmdline-tools;22.0' > "$P/tools.log" 2>&1) || { tail -n 3 "$P/tools.log"; exit 2; }
+	TOOLS=$SDK/cmdline-tools/22.0/bin
+fi
+export PATH="$SDK/emulator:$SDK/platform-tools:$TOOLS:$PATH"
 if [ ! -d "$SDK/emulator" ] || [ ! -d "$SDK/$(tr ';' '/' <<< "$IMG")" ]; then
 	echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 	sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo udevadm settle; test -w /dev/kvm || sudo chmod 666 /dev/kvm
@@ -47,6 +54,7 @@ boxes() { local n p; for n in 1 2 3 4 5 6; do p=$(adb shell dumpsys window windo
 make() {
 	rm -rf "$P/.android/avd/tx.avd" "$P/.android/avd/tx.ini"
 	avdmanager create avd -n tx -k "$IMG" -d pixel_5 <<< no > "$LOG" 2>&1 || { tail -n 5 "$LOG"; exit 2; }
+	! grep -qx 'target=android-0' "$ANDROID_AVD_HOME/tx.ini" || { echo "the tools wrote no Android version for this phone"; exit 2; }
 	sed -i -e 's/^hw.lcd.width=.*/hw.lcd.width=720/' -e 's/^hw.lcd.height=.*/hw.lcd.height=1280/' -e 's/^hw.lcd.density=.*/hw.lcd.density=280/' "$ANDROID_AVD_HOME/tx.avd/config.ini"
 	[ -z "$DATA" ] || { sed -i '/^disk\.dataPartition\.size *=/d' "$ANDROID_AVD_HOME/tx.avd/config.ini"; echo "disk.dataPartition.size=$DATA" >> "$ANDROID_AVD_HOME/tx.avd/config.ini"; }
 	start -no-snapshot; booted; say "it is on"
