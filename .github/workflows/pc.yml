@@ -119,6 +119,7 @@ jobs:
         run: gradle --console=plain :desktop:packageDeb :desktop:createDistributable
       # What Terminal X tells Windows' PowerShell to do, run by a real PowerShell with stand-ins for Windows' own programs.
       - name: Scripts for Windows
+        shell: bash # (With this word a failure in front of "| tee" counts.)
         run: which pwsh rsync && gradle --console=plain :desktop:unitTests -Pclasses=com.terminalx.desktop.ScriptsRunTest,com.terminalx.desktop.YourYesTest 2>&1 | tee desktop/build/gui-test/unit-tests.log | tail -n 40
       - name: Smoke test
         run: |
