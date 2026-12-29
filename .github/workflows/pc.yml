@@ -81,6 +81,12 @@ jobs:
       - name: From 0.19 in administrator mode
         shell: pwsh
         run: ./desktop/gui-test/from-0.19.ps1 | Tee-Object -FilePath desktop\build\gui-test\from-0.19.txt
+      # Last of all, for it locks the screen.
+      - name: The screen, locked and unlocked
+        shell: bash
+        env:
+          TX_LOCK: "1"
+        run: gradle --console=plain :desktop:unitTests -Pclasses=com.terminalx.desktop.LockScreenTest 2>&1 | tee desktop/build/gui-test/lock.txt | tail -n 60
       - name: Results
         if: always()
         shell: bash
