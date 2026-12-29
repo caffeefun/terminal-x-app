@@ -1,14 +1,18 @@
 #!/bin/bash
-# Phones with Android V (15 or 11) on GitHub's Linux computers.
+# Phones with Android V (15, 11, 26 for Android 8, or "new" for the newest there is) on GitHub's Linux computers.
 #   phone.sh V make      a phone that has been switched on, has done its own first work and says nothing on its screen: kept asleep in ~/phone (the workflow stores that)
 #   phone.sh V DIR       wakes it up and runs DIR/look.sh with it (adb is set up for it there). DIR/look.log: what that said. DIR/phone.txt: "ready after N s", then
 #                        "look: EXIT"; without the second line the phone was the trouble, not the app
 set -euo pipefail
 V=$1; what=$2; SDK=${ANDROID_HOME:?}; t0=$SECONDS; say() { echo "$((SECONDS - t0)) s: $*"; }
+# The newest finished Android there is an image of (a beta has "-beta" in its name).
+newest() { "$SDK/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -oE 'system-images[;/]android-[0-9]+(\.[0-9]+)?[;/]google_apis[;/]x86_64' | tr / ';' | sort -V | tail -n 1; }
 case $V in
 	15) IMG='system-images;android-35;google_apis;x86_64' ANIM=1 ;;
 	11) IMG='system-images;android-30;aosp_atd;x86_64' ANIM=0 ;; # (Its lean image has no keyboard on the screen.)
-	*) echo "Android 15 or 11"; exit 64 ;;
+	26) IMG='system-images;android-26;google_apis;x86_64' ANIM=1 ;; # (Android 8, the oldest the app promises.)
+	new) IMG=$(newest); ANIM=1; [ -n "$IMG" ] || { echo "no newest Android image found"; exit 2; } ;;
+	*) echo "Android 15, 11, 26 or new"; exit 64 ;;
 esac
 [ "$what" = make ] || { DIR=$(realpath "$what"); : > "$DIR/phone.txt"; }
 # Everything of the phone lies in one folder, its keys for adb too.
@@ -49,8 +53,9 @@ make() {
 	quiet 80 2; boxes || exit 2; adb shell am kill-all; adb shell input keyevent 3; sleep 4; quiet 20 2; boxes || exit 2
 }
 adb start-server > /dev/null 2>&1
-if [ ! -s "$P/ready" ]; then
-	make; adb emu avd snapshot save ready | tr -d '\r'; stop; sleep 1; date -u +%FT%TZ > "$P/ready"; say "a phone is ready, asleep"
+# (Also made anew when the image is another: a newer "new" than the one that was kept.)
+if [ ! -s "$P/ready" ] || [ "$(cat "$P/image" 2>/dev/null || echo "$IMG")" != "$IMG" ]; then
+	make; adb emu avd snapshot save ready | tr -d '\r'; stop; sleep 1; date -u +%FT%TZ > "$P/ready"; echo "$IMG" > "$P/image"; say "a phone is ready, asleep"
 fi
 [ "$what" != make ] || exit 0
 start -snapshot ready -no-snapshot-save; booted; online 15 || { echo "NO INTERNET on this phone: nothing was tested"; exit 2; }; boxes || exit 2
