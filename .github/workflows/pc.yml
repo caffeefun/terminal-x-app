@@ -37,6 +37,8 @@ jobs:
         working-directory: .
         run: |
           gh release download "$BOX" -p kit.tgz && mkdir kit && tar xzf kit.tgz -C kit && mkdir -p kit/desktop/build/gui-test
+          # (Which commit the installer is made of goes into the results; on Linux linux.sh does it.)
+          cp kit/desktop/commit.txt kit/desktop/build/gui-test/
           curl -fsSL --retry 3 -o gradle.zip https://services.gradle.org/distributions/gradle-8.10.2-bin.zip
           echo "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26 *gradle.zip" | sha256sum -c -
           7z x -bd -y gradle.zip > /dev/null && cygpath -w "$PWD/gradle-8.10.2/bin" >> "$GITHUB_PATH"
