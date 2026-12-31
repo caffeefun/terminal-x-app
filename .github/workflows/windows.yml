@@ -1,0 +1,50 @@
+# Runs on a real Windows what a folder says (its look.ps1): how a version behaves there, before its installer is made. Started by hand (by the release tool), never by a push or a pull request.
+name: windows
+run-name: ${{ inputs.box }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      box:
+        description: The draft with the files of this run; the results go back into it
+        required: true
+      jobs:
+        description: 'What to run, as a list: [{"name": "one", "system": "windows-2025"}]'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  computer:
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.system }}
+    timeout-minutes: 45
+    env:
+      GH_REPO: ${{ github.repository }}
+      BOX: ${{ inputs.box }}
+      JOB: ${{ matrix.job.name }}
+    steps:
+      - name: Files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$BOX" -p "$JOB.tgz" && mkdir look && tar xzf "$JOB.tgz" -C look
+      - name: What is looked at
+        shell: pwsh
+        working-directory: look
+        run: |
+          ./look.ps1 2>&1 | Tee-Object -FilePath look.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Results
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "look: ${{ job.status }}" > look/windows.txt.note && mv look/windows.txt.note look/computer.txt
+          tar czf "$JOB.result.tgz" --exclude='*.jar' --exclude='*.exe' -C look . && gh release upload "$BOX" "$JOB.result.tgz" --clobber
